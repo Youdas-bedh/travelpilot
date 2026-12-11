@@ -105,3 +105,10 @@ La recherche aérienne exige des codes IATA d'aéroports identifiés et une corr
 - `data/airports-index.json` : référence aéroportuaire nécessaire au contrôle des codes.
 - `.env.example` et `requirements.txt` : configuration et dépendances.
 
+## Auteur
+
+**Youdas Bedhouche**
+
+Projet personnel consacré à la recommandation de voyages, à l'orchestration de LLM et à l'intégration d'API.
+
+[Profil GitHub](https://github.com/Youdas-bedh)
