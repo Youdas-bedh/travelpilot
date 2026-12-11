@@ -19,7 +19,7 @@ st.title("✈️ TravelPilot")
 st.caption("Planificateur de voyage avec n8n, Ollama et Qwen 3.5")
 st.info(
     "Les destinations sont proposées par l'IA. Les offres d'hôtels, lorsqu'elles sont disponibles, "
-    "proviennent de la recherche réelle ; prix, occupation et frais restent à confirmer. Les vols ne sont pas encore vérifiés."
+    "proviennent des recherches disponibles ; prix, occupation et frais restent à confirmer avant réservation."
 )
 
 with st.form("travel_request"):
@@ -109,6 +109,22 @@ if send:
                 st.info("Tarif ferroviaire indisponible : le trajet en train n’est pas chiffré.")
             elif mode == "flight" and voyage.get("prix_transport_eur") is None:
                 st.info("Aucun tarif aérien aller-retour vérifié disponible.")
+            flights = voyage.get("flights") or {}
+            if flights:
+                for label, key in [("Aller", "aller"), ("Retour", "retour")]:
+                    legs = flights.get(key) or []
+                    if legs:
+                        duration = flights.get(f"{key}_duration")
+                        st.write(f"{label} — {max(0, len(legs) - 1)} escale(s)" + (f" — {duration} min" if duration else ""))
+                        for leg in legs:
+                            depart = leg.get("departure") or {}
+                            arrivee = leg.get("arrival") or {}
+                            st.write(f"{leg.get('airline') or 'Compagnie non précisée'} {leg.get('flight_number') or ''} : {depart.get('id', '')} {depart.get('time', '')} → {arrivee.get('id', '')} {arrivee.get('time', '')}")
+                if flights.get("price_eur") is not None:
+                    st.write(f"Vol aller-retour : {flights['price_eur']:.2f} € (tarif à confirmer)")
+                for offer in flights.get("booking") or []:
+                    if (offer.get("link") or "").startswith("https://"):
+                        st.link_button("Voir le vol", offer["link"])
             st.write(messages.get(status, messages["verification_incomplete"]))
             total = voyage.get("cout_total_estime_eur")
             remaining = voyage.get("budget_restant_eur")
@@ -116,6 +132,8 @@ if send:
                 st.warning("Transport ou hébergement indisponible ou incomplet : aucune compatibilité budgétaire ne peut être confirmée.")
             else:
                 st.write(f"Total estimé : {total:.2f} € — budget restant : {remaining:.2f} €")
+            if voyage.get("prix_hebergement_eur") is not None:
+                st.write(f"Hébergement retenu pour le budget : {voyage['prix_hebergement_eur']:.2f} €")
             estimates = voyage.get("depenses_estimees") or {}
             if estimates:
                 st.caption("Hypothèses pour le séjour, non issues des API :")

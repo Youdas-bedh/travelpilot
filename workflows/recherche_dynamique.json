@@ -21,12 +21,12 @@
         "type": "n8n-nodes-base.code",
         "typeVersion": 2,
         "position": [
-          720,
+          3840,
           0
         ],
         "parameters": {
           "mode": "runOnceForAllItems",
-          "jsCode": "return $input.all().map(({json: item}) => {\n const travelers = Number(item.travellers), nights = Number(item.nights), budget = Number(item.budget_eur);\n if (!Number.isInteger(travelers) || travelers < 1 || !Number.isInteger(nights) || nights < 1 || !Number.isFinite(budget) || budget <= 0) return {json:{...item, error:'Paramètres budgétaires invalides', statut_budget:'verification_incomplete'}};\n const transport = item.transport_mode === 'flight' && item.transport_price_status === 'verified_total' && Number.isFinite(item.transport_total_eur) && item.transport_total_eur >= 0 ? item.transport_total_eur : null;\n const hotel = item.hotel_price_status === 'verified_total' && Number.isFinite(item.hotel_total_eur) && item.hotel_total_eur >= 0 ? item.hotel_total_eur : null;\n const repas = 30 * (nights + 1) * travelers, local = 30 * travelers, activites = 40 * travelers, marge = 40 * travelers;\n const total = transport !== null && hotel !== null ? Math.round((transport + hotel + repas + local + activites + marge)*100)/100 : null;\n return {json:{...item, voyage:{transport_status: item.transport_mode === 'train' ? 'not_supported' : (transport === null ? 'unverified' : 'verified_total'),prix_transport_eur:transport,hotels:Array.isArray(item.hotels) ? item.hotels : [],prix_hebergement_eur:hotel,depenses_estimees:{repas,transports_locaux:local,activites,marge},cout_total_estime_eur:total,budget_restant_eur:total === null ? null : Math.round((budget-total)*100)/100,statut_budget:total === null ? 'verification_incomplete' : total <= budget ? 'compatible_estime' : 'hors_budget_estime',prix_a_confirmer:true}}};\n});"
+          "jsCode": "const item=$input.first().json;\nconst travellers=Number(item.travellers), nights=Number(item.nights), budget=Number(item.budget_eur);\nconst transport=item.transport_price_status==='verified_total' && Number.isFinite(item.transport_total_eur) ? item.transport_total_eur : null;\nconst estimates={repas:30*(nights+1)*travellers,transports_locaux:30*travellers,activites:40*travellers,marge:40*travellers};\nconst fixed=Object.values(estimates).reduce((a,b)=>a+b,0);\nconst hotels=Array.isArray(item.hotels)?item.hotels:[];\nconst ranked=[...hotels].sort((a,b)=>{const aFits=transport!==null&&a.price_status==='verified_total'&&transport+a.total_eur+fixed<=budget;const bFits=transport!==null&&b.price_status==='verified_total'&&transport+b.total_eur+fixed<=budget;return Number(bFits)-Number(aFits)||(a.total_eur??Infinity)-(b.total_eur??Infinity)});\nconst chosen=ranked.find(h=>h.price_status==='verified_total' && Number.isFinite(h.total_eur));\nconst hotel=chosen?.total_eur ?? null;\nconst total=transport!==null && hotel!==null ? Math.round((transport+hotel+fixed)*100)/100 : null;\nreturn [{json:{...item,voyage:{transport_status:item.transport_price_status||'unavailable',prix_transport_eur:transport,flights:item.flights||null,hotels:ranked,prix_hebergement_eur:hotel,depenses_estimees:estimates,cout_total_estime_eur:total,budget_restant_eur:total===null?null:Math.round((budget-total)*100)/100,statut_budget:total===null?'verification_incomplete':total<=budget?'compatible_estime':'hors_budget_estime',prix_a_confirmer:true}}}];"
         }
       },
       {
@@ -35,8 +35,8 @@
         "type": "n8n-nodes-base.httpRequest",
         "typeVersion": 4.5,
         "position": [
-          240,
-          0
+          1680,
+          200
         ],
         "parameters": {
           "genericAuthType": "httpQueryAuth",
@@ -84,27 +84,504 @@
         "type": "n8n-nodes-base.code",
         "typeVersion": 2,
         "position": [
+          1920,
+          200
+        ],
+        "parameters": {
+          "jsCode": "const input = $('Execute Sub-workflow Trigger').first().json;\nconst properties = Array.isArray($json.properties) ? $json.properties : [];\nconst search = $json.search_parameters || {};\nconst travellers = Number(input.travellers), nights = Number(input.nights), budget = Number(input.budget_eur);\nconst matched = travellers === 1 && Number(search.adults) === travellers && search.check_in_date === input.date_depart && search.check_out_date === input.date_retour && search.currency === 'EUR' && search.q === input.city + ', ' + input.country;\nconst estimates = 30 * (nights + 1) * travellers + 110 * travellers;\nconst cap = Number.isFinite(budget) ? Math.max(0, budget - estimates) : null;\nconst hotels = properties.filter(x => x && x.name).map(x => {\n const total = matched && typeof x.total_rate?.extracted_after_taxes_fees === 'number' ? x.total_rate.extracted_after_taxes_fees : null;\n return {name:x.name,rating:x.overall_rating ?? null,reviews:x.reviews ?? null,link:typeof x.link === 'string' && x.link.startsWith('https://') ? x.link : null,total_eur:total,nightly_eur:typeof x.rate_per_night?.extracted_lowest === 'number' ? x.rate_per_night.extracted_lowest : null,price_status:total !== null ? 'verified_total' : 'unverified',within_ceiling_without_transport:cap !== null && total !== null ? total <= cap : null,note:'Tarif et disponibilités à confirmer avant réservation.'};\n}).sort((a,b) => Number(b.within_ceiling_without_transport === true)-Number(a.within_ceiling_without_transport === true) || (a.total_eur ?? Infinity)-(b.total_eur ?? Infinity)).slice(0,5);\nreturn [{json:{...input,hotels,hotel_search_status:properties.length ? 'offers_found' : 'unavailable'}}];",
+          "mode": "runOnceForAllItems"
+        }
+      },
+      {
+        "id": "d4bec630-1e4b-4b60-a68f-e2bc4cfb9f2e",
+        "name": "Lire aéroports",
+        "type": "n8n-nodes-base.readWriteFile",
+        "typeVersion": 1.1,
+        "position": [
+          240,
+          -240
+        ],
+        "parameters": {
+          "operation": "read",
+          "fileSelector": "/root/.n8n-files/travelpilot-airports.json",
+          "options": {}
+        }
+      },
+      {
+        "id": "72216572-3d07-4a7f-9b66-66b5380bcf53",
+        "name": "Charger aéroports",
+        "type": "n8n-nodes-base.extractFromFile",
+        "typeVersion": 1.1,
+        "position": [
           480,
+          -240
+        ],
+        "parameters": {
+          "operation": "fromJson",
+          "destinationKey": "data"
+        }
+      },
+      {
+        "id": "a882b7dd-d7b4-49fc-8342-c7daa5b3d37b",
+        "name": "Vérifier aéroports",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          1200,
+          -240
+        ],
+        "parameters": {
+          "mode": "runOnceForAllItems",
+          "jsCode": "const input=$('Execute Sub-workflow Trigger').first().json;\nconst data=$('Charger aéroports').first().json.data?.airports || $('Charger aéroports').first().json.airports || {};\nconst country=$('Préparer géocodage').first().json.country;\nconst norm=x=>String(x||'').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').trim().toLowerCase();\nconst departure=String(input.departure_id||'').toUpperCase(), arrival=String(input.arrival_id||'').toUpperCase();\nconst from=data[departure], to=data[arrival];\nconst fromCity=from && (norm(from.municipality).split(' (')[0]===norm(input.departure_city) || norm(input.departure_city)===norm(departure));\nconst lat=Number($json.lat), lon=Number($json.lon);\nconst rad=x=>x*Math.PI/180;\nconst dlat=rad(Number(to?.latitude)-lat), dlon=rad(Number(to?.longitude)-lon);\nconst h=Math.sin(dlat/2)**2+Math.cos(rad(lat))*Math.cos(rad(Number(to?.latitude)))*Math.sin(dlon/2)**2;\nconst distance=6371*2*Math.atan2(Math.sqrt(h),Math.sqrt(1-h));\nconst destinationOK=!!country && to?.iso_country===country && Number.isFinite(distance) && distance<=100;\nconst ok=input.transport_mode==='flight' && !!fromCity && destinationOK;\nreturn [{json:{...input,departure_id:ok?departure:null,arrival_id:ok?arrival:null,flight_ready:ok}}];"
+        }
+      },
+      {
+        "id": "58d6ffef-e62b-40f1-afaa-34b801761e2c",
+        "name": "Vol possible ?",
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2.2,
+        "position": [
+          1440,
+          -240
+        ],
+        "parameters": {
+          "conditions": {
+            "options": {
+              "version": 2,
+              "typeValidation": "strict",
+              "leftValue": "",
+              "caseSensitive": true
+            },
+            "conditions": [
+              {
+                "operator": {
+                  "operation": "true",
+                  "singleValue": true,
+                  "type": "boolean"
+                },
+                "rightValue": "",
+                "id": "Vol possible ?",
+                "leftValue": "={{ $json.flight_ready === true }}"
+              }
+            ],
+            "combinator": "and"
+          },
+          "options": {}
+        }
+      },
+      {
+        "id": "c39e6ae8-1b56-4880-960f-0f327707dcfd",
+        "name": "VOL ALLER",
+        "type": "n8n-nodes-base.httpRequest",
+        "typeVersion": 4.2,
+        "position": [
+          1680,
+          -400
+        ],
+        "parameters": {
+          "genericAuthType": "httpQueryAuth",
+          "authentication": "genericCredentialType",
+          "options": {
+            "timeout": 30000
+          },
+          "sendQuery": true,
+          "queryParameters": {
+            "parameters": [
+              {
+                "name": "engine",
+                "value": "google_flights"
+              },
+              {
+                "name": "type",
+                "value": "1"
+              },
+              {
+                "name": "departure_id",
+                "value": "={{ $(\"Vérifier aéroports\").first().json.departure_id }}"
+              },
+              {
+                "name": "arrival_id",
+                "value": "={{ $(\"Vérifier aéroports\").first().json.arrival_id }}"
+              },
+              {
+                "name": "outbound_date",
+                "value": "={{ $(\"Vérifier aéroports\").first().json.date_depart }}"
+              },
+              {
+                "name": "return_date",
+                "value": "={{ $(\"Vérifier aéroports\").first().json.date_retour }}"
+              },
+              {
+                "name": "adults",
+                "value": "={{ $(\"Vérifier aéroports\").first().json.travellers }}"
+              },
+              {
+                "name": "currency",
+                "value": "EUR"
+              }
+            ]
+          },
+          "url": "https://serpapi.com/search"
+        },
+        "onError": "continueRegularOutput"
+      },
+      {
+        "id": "df045b69-f529-4f9a-98f1-512507ca175d",
+        "name": "Choisir aller",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          1920,
+          -400
+        ],
+        "parameters": {
+          "mode": "runOnceForAllItems",
+          "jsCode": "const flights=[...($json.best_flights||[]),...($json.other_flights||[])].filter(x=>x.departure_token && Number.isFinite(x.price)).sort((a,b)=>a.price-b.price);\nreturn [{json:{outbound:flights[0]||null,has_outbound:flights.length>0}}];"
+        }
+      },
+      {
+        "id": "6ea777c1-9f82-4454-a318-a09c09afff43",
+        "name": "Aller trouvé ?",
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2.2,
+        "position": [
+          2160,
+          -400
+        ],
+        "parameters": {
+          "conditions": {
+            "options": {
+              "version": 2,
+              "typeValidation": "strict",
+              "leftValue": "",
+              "caseSensitive": true
+            },
+            "conditions": [
+              {
+                "operator": {
+                  "operation": "true",
+                  "singleValue": true,
+                  "type": "boolean"
+                },
+                "rightValue": "",
+                "id": "Aller trouvé ?",
+                "leftValue": "={{ $json.has_outbound === true }}"
+              }
+            ],
+            "combinator": "and"
+          },
+          "options": {}
+        }
+      },
+      {
+        "id": "8217faeb-ca92-4ea5-af7a-f26cd8c5c124",
+        "name": "VOL RETOUR",
+        "type": "n8n-nodes-base.httpRequest",
+        "typeVersion": 4.2,
+        "position": [
+          2400,
+          -520
+        ],
+        "parameters": {
+          "genericAuthType": "httpQueryAuth",
+          "authentication": "genericCredentialType",
+          "options": {
+            "timeout": 30000
+          },
+          "sendQuery": true,
+          "queryParameters": {
+            "parameters": [
+              {
+                "name": "engine",
+                "value": "google_flights"
+              },
+              {
+                "name": "type",
+                "value": "1"
+              },
+              {
+                "name": "departure_id",
+                "value": "={{ $(\"Vérifier aéroports\").first().json.departure_id }}"
+              },
+              {
+                "name": "arrival_id",
+                "value": "={{ $(\"Vérifier aéroports\").first().json.arrival_id }}"
+              },
+              {
+                "name": "outbound_date",
+                "value": "={{ $(\"Vérifier aéroports\").first().json.date_depart }}"
+              },
+              {
+                "name": "return_date",
+                "value": "={{ $(\"Vérifier aéroports\").first().json.date_retour }}"
+              },
+              {
+                "name": "adults",
+                "value": "={{ $(\"Vérifier aéroports\").first().json.travellers }}"
+              },
+              {
+                "name": "currency",
+                "value": "EUR"
+              },
+              {
+                "name": "departure_token",
+                "value": "={{ $(\"Choisir aller\").first().json.outbound.departure_token }}"
+              }
+            ]
+          },
+          "url": "https://serpapi.com/search"
+        },
+        "onError": "continueRegularOutput"
+      },
+      {
+        "id": "1d03dfbb-8028-46d1-b433-d0d762568e33",
+        "name": "Choisir retour",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          2640,
+          -520
+        ],
+        "parameters": {
+          "mode": "runOnceForAllItems",
+          "jsCode": "const flights=[...($json.best_flights||[]),...($json.other_flights||[])].filter(x=>Number.isFinite(x.price)).sort((a,b)=>a.price-b.price);\nreturn [{json:{inbound:flights[0]||null,has_booking:!!flights[0]?.booking_token}}];"
+        }
+      },
+      {
+        "id": "d749d31a-21fd-4725-8cb3-48aa2b9d34ad",
+        "name": "Réservation disponible ?",
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2.2,
+        "position": [
+          2880,
+          -520
+        ],
+        "parameters": {
+          "conditions": {
+            "options": {
+              "version": 2,
+              "typeValidation": "strict",
+              "leftValue": "",
+              "caseSensitive": true
+            },
+            "conditions": [
+              {
+                "operator": {
+                  "operation": "true",
+                  "singleValue": true,
+                  "type": "boolean"
+                },
+                "rightValue": "",
+                "id": "Réservation disponible ?",
+                "leftValue": "={{ $json.has_booking === true }}"
+              }
+            ],
+            "combinator": "and"
+          },
+          "options": {}
+        }
+      },
+      {
+        "id": "8d13422b-f087-4f08-a2df-87f38ceedaa8",
+        "name": "Booking",
+        "type": "n8n-nodes-base.httpRequest",
+        "typeVersion": 4.2,
+        "position": [
+          3120,
+          -620
+        ],
+        "parameters": {
+          "genericAuthType": "httpQueryAuth",
+          "authentication": "genericCredentialType",
+          "options": {
+            "timeout": 30000
+          },
+          "sendQuery": true,
+          "queryParameters": {
+            "parameters": [
+              {
+                "name": "engine",
+                "value": "google_flights"
+              },
+              {
+                "name": "type",
+                "value": "1"
+              },
+              {
+                "name": "departure_id",
+                "value": "={{ $(\"Vérifier aéroports\").first().json.departure_id }}"
+              },
+              {
+                "name": "arrival_id",
+                "value": "={{ $(\"Vérifier aéroports\").first().json.arrival_id }}"
+              },
+              {
+                "name": "outbound_date",
+                "value": "={{ $(\"Vérifier aéroports\").first().json.date_depart }}"
+              },
+              {
+                "name": "return_date",
+                "value": "={{ $(\"Vérifier aéroports\").first().json.date_retour }}"
+              },
+              {
+                "name": "adults",
+                "value": "={{ $(\"Vérifier aéroports\").first().json.travellers }}"
+              },
+              {
+                "name": "currency",
+                "value": "EUR"
+              },
+              {
+                "name": "booking_token",
+                "value": "={{ $(\"Choisir retour\").first().json.inbound.booking_token }}"
+              }
+            ]
+          },
+          "url": "https://serpapi.com/search"
+        },
+        "onError": "continueRegularOutput"
+      },
+      {
+        "id": "b73b66cb-9c31-4a2f-a003-de19ee6393f4",
+        "name": "Extraire vols",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          3360,
+          -240
+        ],
+        "parameters": {
+          "mode": "runOnceForAllItems",
+          "jsCode": "const input=$('Vérifier aéroports').first().json;\nconst outbound=$('Choisir aller').isExecuted ? $('Choisir aller').first().json.outbound : null;\nconst inbound=$('Choisir retour').isExecuted ? $('Choisir retour').first().json.inbound : null;\nconst booking=$('Booking').isExecuted ? $('Booking').first().json : null;\nconst offers=(booking?.booking_options||[]).map(x=>x.together).filter(Boolean);\nconst safeLink=value=>{try{const u=new URL(value);return u.protocol==='https:' && !u.hostname.endsWith('serpapi.com') && !/api[_-]?key|token|secret/i.test(u.search) ? u.href : null;}catch{return null;}};\nconst price=Number(inbound?.price);\nconst validPrice=!!outbound && !!inbound && input.travellers===1 && Number.isFinite(price) && price>0;\nconst segment=x=>({airline:x.airline||null,flight_number:x.flight_number||null,departure:x.departure_airport||null,arrival:x.arrival_airport||null,duration:x.duration||null});\nreturn [{json:{transport_price_status:validPrice?'verified_total':(input.transport_mode==='train'?'not_supported':'unavailable'),transport_total_eur:validPrice?price:null,flights:outbound&&inbound?{aller:(outbound.flights||[]).map(segment),retour:(inbound.flights||[]).map(segment),aller_duration:outbound.total_duration||null,retour_duration:inbound.total_duration||null,price_eur:validPrice?price:null,booking:offers.map(x=>({seller:x.book_with||null,price:x.price||null,link:safeLink(x.link||x.booking_link)})).slice(0,3)}:null}}];"
+        }
+      },
+      {
+        "id": "492c95c7-5fd8-4cde-bbd8-4a524631920c",
+        "name": "Fusion offres",
+        "type": "n8n-nodes-base.merge",
+        "typeVersion": 3.2,
+        "position": [
+          3600,
           0
         ],
         "parameters": {
-          "jsCode": "const input = $('Execute Sub-workflow Trigger').item.json;\nconst properties = Array.isArray($json.properties) ? $json.properties : [];\nconst travelers = Number(input.travellers), nights = Number(input.nights), budget = Number(input.budget_eur);\nconst estimates = Number.isInteger(travelers) && travelers > 0 && Number.isInteger(nights) && nights > 0 ? 30*(nights+1)*travelers + 110*travelers : null;\nconst cap = estimates !== null && Number.isFinite(budget) && budget > 0 ? Math.max(0, budget-estimates) : null;\nconst hotels = properties.filter(x => x && x.name).map(x => {\n const total = typeof x.total_rate?.extracted_lowest === 'number' && x.total_rate.extracted_lowest >= 0 ? x.total_rate.extracted_lowest : null;\n return {name:x.name,rating:x.overall_rating ?? null,reviews:x.reviews ?? null,link:typeof x.link === 'string' && x.link.startsWith('https://') ? x.link : null,total_eur:total,nightly_eur:typeof x.rate_per_night?.extracted_lowest === 'number' ? x.rate_per_night.extracted_lowest : null,price_status:'unverified',within_ceiling_without_transport:cap !== null && total !== null ? total <= cap : null,note:'Prix et occupation à confirmer ; plafond hors transport.'};\n}).sort((a,b) => Number(b.within_ceiling_without_transport === true)-Number(a.within_ceiling_without_transport === true) || (a.total_eur ?? Infinity)-(b.total_eur ?? Infinity)).slice(0,5);\nreturn [{json:{...input,hotels,hotel_price_status:'unverified',hotel_total_eur:null,hotel_ceiling_without_transport_eur:cap,hotel_search_status:properties.length ? 'offers_need_verification' : 'unavailable'}}];",
-          "mode": "runOnceForAllItems"
+          "mode": "combine",
+          "combineBy": "combineByPosition",
+          "options": {}
+        }
+      },
+      {
+        "id": "56283a42-db28-403c-9127-8e8bcd464d13",
+        "name": "Préparer géocodage",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          720,
+          -240
+        ],
+        "parameters": {
+          "mode": "runOnceForAllItems",
+          "jsCode": "const input=$('Execute Sub-workflow Trigger').first().json;\nconst countryNames={\"\\u00cele de l\\u2019Ascension\": \"AC\", \"Andorre\": \"AD\", \"\\u00c9mirats arabes unis\": \"AE\", \"Afghanistan\": \"AF\", \"Antigua-et-Barbuda\": \"AG\", \"Anguilla\": \"AI\", \"Albanie\": \"AL\", \"Arm\\u00e9nie\": \"AM\", \"Angola\": \"AO\", \"Antarctique\": \"AQ\", \"Argentine\": \"AR\", \"Samoa am\\u00e9ricaines\": \"AS\", \"Autriche\": \"AT\", \"Australie\": \"AU\", \"Aruba\": \"AW\", \"\\u00celes \\u00c5land\": \"AX\", \"Azerba\\u00efdjan\": \"AZ\", \"Bosnie-Herz\\u00e9govine\": \"BA\", \"Barbade\": \"BB\", \"Bangladesh\": \"BD\", \"Belgique\": \"BE\", \"Burkina Faso\": \"BF\", \"Bulgarie\": \"BG\", \"Bahre\\u00efn\": \"BH\", \"Burundi\": \"BI\", \"B\\u00e9nin\": \"BJ\", \"Saint-Barth\\u00e9lemy\": \"BL\", \"Bermudes\": \"BM\", \"Brunei\": \"BN\", \"Bolivie\": \"BO\", \"Pays-Bas carib\\u00e9ens\": \"BQ\", \"Br\\u00e9sil\": \"BR\", \"Bahamas\": \"BS\", \"Bhoutan\": \"BT\", \"\\u00cele Bouvet\": \"BV\", \"Botswana\": \"BW\", \"Bi\\u00e9lorussie\": \"BY\", \"Belize\": \"BZ\", \"Canada\": \"CA\", \"\\u00celes Cocos\": \"CC\", \"Congo-Kinshasa\": \"CD\", \"R\\u00e9publique centrafricaine\": \"CF\", \"Congo-Brazzaville\": \"CG\", \"Suisse\": \"CH\", \"C\\u00f4te d\\u2019Ivoire\": \"CI\", \"\\u00celes Cook\": \"CK\", \"Chili\": \"CL\", \"Cameroun\": \"CM\", \"Chine\": \"CN\", \"Colombie\": \"CO\", \"\\u00cele Clipperton\": \"CP\", \"Costa Rica\": \"CR\", \"Cuba\": \"CU\", \"Cap-Vert\": \"CV\", \"Cura\\u00e7ao\": \"CW\", \"\\u00cele Christmas\": \"CX\", \"Chypre\": \"CY\", \"Tch\\u00e9quie\": \"CZ\", \"Allemagne\": \"DE\", \"Diego Garcia\": \"DG\", \"Djibouti\": \"DJ\", \"Danemark\": \"DK\", \"Dominique\": \"DM\", \"R\\u00e9publique dominicaine\": \"DO\", \"Alg\\u00e9rie\": \"DZ\", \"Ceuta et Melilla\": \"EA\", \"\\u00c9quateur\": \"EC\", \"Estonie\": \"EE\", \"\\u00c9gypte\": \"EG\", \"Sahara occidental\": \"EH\", \"\\u00c9rythr\\u00e9e\": \"ER\", \"Espagne\": \"ES\", \"\\u00c9thiopie\": \"ET\", \"Union europ\\u00e9enne\": \"EU\", \"zone euro\": \"EZ\", \"Finlande\": \"FI\", \"Fidji\": \"FJ\", \"\\u00celes Malouines\": \"FK\", \"Micron\\u00e9sie\": \"FM\", \"\\u00celes F\\u00e9ro\\u00e9\": \"FO\", \"France\": \"FR\", \"Gabon\": \"GA\", \"Royaume-Uni\": \"GB\", \"Grenade\": \"GD\", \"G\\u00e9orgie\": \"GE\", \"Guyane fran\\u00e7aise\": \"GF\", \"Guernesey\": \"GG\", \"Ghana\": \"GH\", \"Gibraltar\": \"GI\", \"Groenland\": \"GL\", \"Gambie\": \"GM\", \"Guin\\u00e9e\": \"GN\", \"Guadeloupe\": \"GP\", \"Guin\\u00e9e \\u00e9quatoriale\": \"GQ\", \"Gr\\u00e8ce\": \"GR\", \"G\\u00e9orgie du Sud-et-les \\u00celes Sandwich du Sud\": \"GS\", \"Guatemala\": \"GT\", \"Guam\": \"GU\", \"Guin\\u00e9e-Bissau\": \"GW\", \"Guyana\": \"GY\", \"R.A.S. chinoise de Hong Kong\": \"HK\", \"\\u00celes Heard-et-MacDonald\": \"HM\", \"Honduras\": \"HN\", \"Croatie\": \"HR\", \"Ha\\u00efti\": \"HT\", \"Hongrie\": \"HU\", \"\\u00celes Canaries\": \"IC\", \"Indon\\u00e9sie\": \"ID\", \"Irlande\": \"IE\", \"Isra\\u00ebl\": \"IL\", \"\\u00cele de Man\": \"IM\", \"Inde\": \"IN\", \"Territoire britannique de l\\u2019oc\\u00e9an Indien\": \"IO\", \"Irak\": \"IQ\", \"Iran\": \"IR\", \"Islande\": \"IS\", \"Italie\": \"IT\", \"Jersey\": \"JE\", \"Jama\\u00efque\": \"JM\", \"Jordanie\": \"JO\", \"Japon\": \"JP\", \"Kenya\": \"KE\", \"Kirghizstan\": \"KG\", \"Cambodge\": \"KH\", \"Kiribati\": \"KI\", \"Comores\": \"KM\", \"Saint-Christophe-et-Ni\\u00e9v\\u00e8s\": \"KN\", \"Cor\\u00e9e du Nord\": \"KP\", \"Cor\\u00e9e du Sud\": \"KR\", \"Kowe\\u00eft\": \"KW\", \"\\u00celes Ca\\u00efmans\": \"KY\", \"Kazakhstan\": \"KZ\", \"Laos\": \"LA\", \"Liban\": \"LB\", \"Sainte-Lucie\": \"LC\", \"Liechtenstein\": \"LI\", \"Sri Lanka\": \"LK\", \"Liberia\": \"LR\", \"Lesotho\": \"LS\", \"Lituanie\": \"LT\", \"Luxembourg\": \"LU\", \"Lettonie\": \"LV\", \"Libye\": \"LY\", \"Maroc\": \"MA\", \"Monaco\": \"MC\", \"Moldavie\": \"MD\", \"Mont\\u00e9n\\u00e9gro\": \"ME\", \"Saint-Martin\": \"MF\", \"Madagascar\": \"MG\", \"\\u00celes Marshall\": \"MH\", \"Mac\\u00e9doine du Nord\": \"MK\", \"Mali\": \"ML\", \"Myanmar (Birmanie)\": \"MM\", \"Mongolie\": \"MN\", \"R.A.S. chinoise de Macao\": \"MO\", \"\\u00celes Mariannes du Nord\": \"MP\", \"Martinique\": \"MQ\", \"Mauritanie\": \"MR\", \"Montserrat\": \"MS\", \"Malte\": \"MT\", \"Maurice\": \"MU\", \"Maldives\": \"MV\", \"Malawi\": \"MW\", \"Mexique\": \"MX\", \"Malaisie\": \"MY\", \"Mozambique\": \"MZ\", \"Namibie\": \"NA\", \"Nouvelle-Cal\\u00e9donie\": \"NC\", \"Niger\": \"NE\", \"\\u00cele Norfolk\": \"NF\", \"Nigeria\": \"NG\", \"Nicaragua\": \"NI\", \"Pays-Bas\": \"NL\", \"Norv\\u00e8ge\": \"NO\", \"N\\u00e9pal\": \"NP\", \"Nauru\": \"NR\", \"Niue\": \"NU\", \"Nouvelle-Z\\u00e9lande\": \"NZ\", \"Oman\": \"OM\", \"Panama\": \"PA\", \"P\\u00e9rou\": \"PE\", \"Polyn\\u00e9sie fran\\u00e7aise\": \"PF\", \"Papouasie-Nouvelle-Guin\\u00e9e\": \"PG\", \"Philippines\": \"PH\", \"Pakistan\": \"PK\", \"Pologne\": \"PL\", \"Saint-Pierre-et-Miquelon\": \"PM\", \"\\u00celes Pitcairn\": \"PN\", \"Porto Rico\": \"PR\", \"Territoires palestiniens\": \"PS\", \"Portugal\": \"PT\", \"Palaos\": \"PW\", \"Paraguay\": \"PY\", \"Qatar\": \"QA\", \"r\\u00e9gions \\u00e9loign\\u00e9es de l\\u2019Oc\\u00e9anie\": \"QO\", \"La R\\u00e9union\": \"RE\", \"Roumanie\": \"RO\", \"Serbie\": \"RS\", \"Russie\": \"RU\", \"Rwanda\": \"RW\", \"Arabie saoudite\": \"SA\", \"\\u00celes Salomon\": \"SB\", \"Seychelles\": \"SC\", \"Soudan\": \"SD\", \"Su\\u00e8de\": \"SE\", \"Singapour\": \"SG\", \"Sainte-H\\u00e9l\\u00e8ne\": \"SH\", \"Slov\\u00e9nie\": \"SI\", \"Svalbard et Jan Mayen\": \"SJ\", \"Slovaquie\": \"SK\", \"Sierra Leone\": \"SL\", \"Saint-Marin\": \"SM\", \"S\\u00e9n\\u00e9gal\": \"SN\", \"Somalie\": \"SO\", \"Suriname\": \"SR\", \"Soudan du Sud\": \"SS\", \"Sao Tom\\u00e9-et-Principe\": \"ST\", \"Salvador\": \"SV\", \"Saint-Martin (partie n\\u00e9erlandaise)\": \"SX\", \"Syrie\": \"SY\", \"Eswatini\": \"SZ\", \"Tristan da Cunha\": \"TA\", \"\\u00celes Turques-et-Ca\\u00efques\": \"TC\", \"Tchad\": \"TD\", \"Terres australes fran\\u00e7aises\": \"TF\", \"Togo\": \"TG\", \"Tha\\u00eflande\": \"TH\", \"Tadjikistan\": \"TJ\", \"Tokelau\": \"TK\", \"Timor oriental\": \"TL\", \"Turkm\\u00e9nistan\": \"TM\", \"Tunisie\": \"TN\", \"Tonga\": \"TO\", \"Turquie\": \"TR\", \"Trinit\\u00e9-et-Tobago\": \"TT\", \"Tuvalu\": \"TV\", \"Ta\\u00efwan\": \"TW\", \"Tanzanie\": \"TZ\", \"Ukraine\": \"UA\", \"Ouganda\": \"UG\", \"\\u00celes mineures \\u00e9loign\\u00e9es des \\u00c9tats-Unis\": \"UM\", \"Nations Unies\": \"UN\", \"\\u00c9tats-Unis\": \"US\", \"Uruguay\": \"UY\", \"Ouzb\\u00e9kistan\": \"UZ\", \"\\u00c9tat de la Cit\\u00e9 du Vatican\": \"VA\", \"Saint-Vincent-et-les Grenadines\": \"VC\", \"Venezuela\": \"VE\", \"\\u00celes Vierges britanniques\": \"VG\", \"\\u00celes Vierges des \\u00c9tats-Unis\": \"VI\", \"Vi\\u00eat Nam\": \"VN\", \"Vanuatu\": \"VU\", \"Wallis-et-Futuna\": \"WF\", \"Samoa\": \"WS\", \"pseudo-accents\": \"XA\", \"pseudo-bidi\": \"XB\", \"Kosovo\": \"XK\", \"Y\\u00e9men\": \"YE\", \"Mayotte\": \"YT\", \"Afrique du Sud\": \"ZA\", \"Zambie\": \"ZM\", \"Zimbabwe\": \"ZW\", \"r\\u00e9gion ind\\u00e9termin\\u00e9e\": \"ZZ\", \"Ascension Island\": \"AC\", \"Andorra\": \"AD\", \"United Arab Emirates\": \"AE\", \"Antigua & Barbuda\": \"AG\", \"Albania\": \"AL\", \"Armenia\": \"AM\", \"Antarctica\": \"AQ\", \"Argentina\": \"AR\", \"American Samoa\": \"AS\", \"Austria\": \"AT\", \"Australia\": \"AU\", \"\\u00c5land Islands\": \"AX\", \"Azerbaijan\": \"AZ\", \"Bosnia & Herzegovina\": \"BA\", \"Barbados\": \"BB\", \"Belgium\": \"BE\", \"Bulgaria\": \"BG\", \"Bahrain\": \"BH\", \"Benin\": \"BJ\", \"St. Barth\\u00e9lemy\": \"BL\", \"Bermuda\": \"BM\", \"Bolivia\": \"BO\", \"Caribbean Netherlands\": \"BQ\", \"Brazil\": \"BR\", \"Bhutan\": \"BT\", \"Bouvet Island\": \"BV\", \"Belarus\": \"BY\", \"Cocos (Keeling) Islands\": \"CC\", \"Congo - Kinshasa\": \"CD\", \"Central African Republic\": \"CF\", \"Congo - Brazzaville\": \"CG\", \"Switzerland\": \"CH\", \"Cook Islands\": \"CK\", \"Chile\": \"CL\", \"Cameroon\": \"CM\", \"China\": \"CN\", \"Colombia\": \"CO\", \"Clipperton Island\": \"CP\", \"Sark\": \"CQ\", \"Cape Verde\": \"CV\", \"Christmas Island\": \"CX\", \"Cyprus\": \"CY\", \"Czechia\": \"CZ\", \"Germany\": \"DE\", \"Denmark\": \"DK\", \"Dominica\": \"DM\", \"Dominican Republic\": \"DO\", \"Algeria\": \"DZ\", \"Ceuta & Melilla\": \"EA\", \"Ecuador\": \"EC\", \"Estonia\": \"EE\", \"Egypt\": \"EG\", \"Western Sahara\": \"EH\", \"Eritrea\": \"ER\", \"Spain\": \"ES\", \"Ethiopia\": \"ET\", \"European Union\": \"EU\", \"Eurozone\": \"EZ\", \"Finland\": \"FI\", \"Fiji\": \"FJ\", \"Falkland Islands\": \"FK\", \"Micronesia\": \"FM\", \"Faroe Islands\": \"FO\", \"United Kingdom\": \"GB\", \"Grenada\": \"GD\", \"Georgia\": \"GE\", \"French Guiana\": \"GF\", \"Guernsey\": \"GG\", \"Greenland\": \"GL\", \"Gambia\": \"GM\", \"Guinea\": \"GN\", \"Equatorial Guinea\": \"GQ\", \"Greece\": \"GR\", \"South Georgia & South Sandwich Islands\": \"GS\", \"Guinea-Bissau\": \"GW\", \"Hong Kong SAR China\": \"HK\", \"Heard & McDonald Islands\": \"HM\", \"Croatia\": \"HR\", \"Haiti\": \"HT\", \"Hungary\": \"HU\", \"Canary Islands\": \"IC\", \"Indonesia\": \"ID\", \"Ireland\": \"IE\", \"Israel\": \"IL\", \"Isle of Man\": \"IM\", \"India\": \"IN\", \"British Indian Ocean Territory\": \"IO\", \"Iraq\": \"IQ\", \"Iceland\": \"IS\", \"Italy\": \"IT\", \"Jamaica\": \"JM\", \"Jordan\": \"JO\", \"Japan\": \"JP\", \"Kyrgyzstan\": \"KG\", \"Cambodia\": \"KH\", \"Comoros\": \"KM\", \"St. Kitts & Nevis\": \"KN\", \"North Korea\": \"KP\", \"South Korea\": \"KR\", \"Kuwait\": \"KW\", \"Cayman Islands\": \"KY\", \"Lebanon\": \"LB\", \"St. Lucia\": \"LC\", \"Lithuania\": \"LT\", \"Latvia\": \"LV\", \"Libya\": \"LY\", \"Morocco\": \"MA\", \"Moldova\": \"MD\", \"Montenegro\": \"ME\", \"St. Martin\": \"MF\", \"Marshall Islands\": \"MH\", \"North Macedonia\": \"MK\", \"Myanmar (Burma)\": \"MM\", \"Mongolia\": \"MN\", \"Macao SAR China\": \"MO\", \"Northern Mariana Islands\": \"MP\", \"Mauritania\": \"MR\", \"Malta\": \"MT\", \"Mauritius\": \"MU\", \"Mexico\": \"MX\", \"Malaysia\": \"MY\", \"Namibia\": \"NA\", \"New Caledonia\": \"NC\", \"Norfolk Island\": \"NF\", \"Netherlands\": \"NL\", \"Norway\": \"NO\", \"Nepal\": \"NP\", \"New Zealand\": \"NZ\", \"Peru\": \"PE\", \"French Polynesia\": \"PF\", \"Papua New Guinea\": \"PG\", \"Poland\": \"PL\", \"St. Pierre & Miquelon\": \"PM\", \"Pitcairn Islands\": \"PN\", \"Puerto Rico\": \"PR\", \"Palestinian Territories\": \"PS\", \"Palau\": \"PW\", \"Outlying Oceania\": \"QO\", \"R\\u00e9union\": \"RE\", \"Romania\": \"RO\", \"Serbia\": \"RS\", \"Russia\": \"RU\", \"Saudi Arabia\": \"SA\", \"Solomon Islands\": \"SB\", \"Sudan\": \"SD\", \"Sweden\": \"SE\", \"Singapore\": \"SG\", \"St. Helena\": \"SH\", \"Slovenia\": \"SI\", \"Svalbard & Jan Mayen\": \"SJ\", \"Slovakia\": \"SK\", \"San Marino\": \"SM\", \"Senegal\": \"SN\", \"Somalia\": \"SO\", \"South Sudan\": \"SS\", \"S\\u00e3o Tom\\u00e9 & Pr\\u00edncipe\": \"ST\", \"El Salvador\": \"SV\", \"Sint Maarten\": \"SX\", \"Syria\": \"SY\", \"Turks & Caicos Islands\": \"TC\", \"Chad\": \"TD\", \"French Southern Territories\": \"TF\", \"Thailand\": \"TH\", \"Tajikistan\": \"TJ\", \"Timor-Leste\": \"TL\", \"Turkmenistan\": \"TM\", \"Tunisia\": \"TN\", \"T\\u00fcrkiye\": \"TR\", \"Trinidad & Tobago\": \"TT\", \"Taiwan\": \"TW\", \"Tanzania\": \"TZ\", \"Uganda\": \"UG\", \"U.S. Outlying Islands\": \"UM\", \"United Nations\": \"UN\", \"United States\": \"US\", \"Uzbekistan\": \"UZ\", \"Vatican City\": \"VA\", \"St. Vincent & Grenadines\": \"VC\", \"British Virgin Islands\": \"VG\", \"U.S. Virgin Islands\": \"VI\", \"Vietnam\": \"VN\", \"Wallis & Futuna\": \"WF\", \"Pseudo-Accents\": \"XA\", \"Pseudo-Bidi\": \"XB\", \"Yemen\": \"YE\", \"South Africa\": \"ZA\", \"Zambia\": \"ZM\", \"Unknown Region\": \"ZZ\"};\nconst norm=x=>String(x||'').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').trim().toLowerCase();\nconst country=Object.entries(countryNames).find(([name])=>norm(name)===norm(input.country))?.[1]||'';\nreturn [{json:{country,city:input.city}}];"
+        }
+      },
+      {
+        "id": "9b4ad979-7fae-4d3f-815c-76946a549541",
+        "name": "Localiser destination",
+        "type": "n8n-nodes-base.httpRequest",
+        "typeVersion": 4.2,
+        "position": [
+          960,
+          -240
+        ],
+        "parameters": {
+          "url": "https://nominatim.openstreetmap.org/search",
+          "sendQuery": true,
+          "queryParameters": {
+            "parameters": [
+              {
+                "name": "q",
+                "value": "={{ $json.city }}"
+              },
+              {
+                "name": "countrycodes",
+                "value": "={{ $json.country.toLowerCase() }}"
+              },
+              {
+                "name": "format",
+                "value": "jsonv2"
+              },
+              {
+                "name": "limit",
+                "value": "1"
+              }
+            ]
+          },
+          "sendHeaders": true,
+          "headerParameters": {
+            "parameters": [
+              {
+                "name": "User-Agent",
+                "value": "TravelPilot/1.0"
+              }
+            ]
+          },
+          "options": {
+            "timeout": 15000
+          }
+        },
+        "onError": "continueRegularOutput",
+        "alwaysOutputData": true
+      },
+      {
+        "id": "22b33e83-999c-4cea-93da-7adf8ea78095",
+        "name": "Étape transport",
+        "type": "n8n-nodes-base.stickyNote",
+        "typeVersion": 1,
+        "position": [
+          240,
+          -760
+        ],
+        "parameters": {
+          "color": 5,
+          "content": "## Transport : vérification et vols",
+          "width": 3060,
+          "height": 630
+        }
+      },
+      {
+        "id": "9b75f51d-ce02-4384-ac1d-9af64f247bad",
+        "name": "Étape hébergement",
+        "type": "n8n-nodes-base.stickyNote",
+        "typeVersion": 1,
+        "position": [
+          1620,
+          120
+        ],
+        "parameters": {
+          "color": 4,
+          "content": "## Hébergement",
+          "width": 600,
+          "height": 250
+        }
+      },
+      {
+        "id": "4a96edb0-aeff-472f-b767-6477aef27c56",
+        "name": "Étape budget",
+        "type": "n8n-nodes-base.stickyNote",
+        "typeVersion": 1,
+        "position": [
+          3510,
+          -100
+        ],
+        "parameters": {
+          "color": 6,
+          "content": "## Fusion et budget",
+          "width": 610,
+          "height": 250
         }
       }
     ],
     "connections": {
-      "Execute Sub-workflow Trigger": {
-        "main": [
-          [
-            {
-              "node": "Hotels SerpApi",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
       "Hotels SerpApi": {
         "main": [
           [
@@ -116,11 +593,213 @@
           ]
         ]
       },
+      "Execute Sub-workflow Trigger": {
+        "main": [
+          [
+            {
+              "node": "Hotels SerpApi",
+              "type": "main",
+              "index": 0
+            },
+            {
+              "node": "Lire aéroports",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Lire aéroports": {
+        "main": [
+          [
+            {
+              "node": "Charger aéroports",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Vérifier aéroports": {
+        "main": [
+          [
+            {
+              "node": "Vol possible ?",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Vol possible ?": {
+        "main": [
+          [
+            {
+              "node": "VOL ALLER",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "Extraire vols",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "VOL ALLER": {
+        "main": [
+          [
+            {
+              "node": "Choisir aller",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Choisir aller": {
+        "main": [
+          [
+            {
+              "node": "Aller trouvé ?",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Aller trouvé ?": {
+        "main": [
+          [
+            {
+              "node": "VOL RETOUR",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "Extraire vols",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "VOL RETOUR": {
+        "main": [
+          [
+            {
+              "node": "Choisir retour",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Choisir retour": {
+        "main": [
+          [
+            {
+              "node": "Réservation disponible ?",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Réservation disponible ?": {
+        "main": [
+          [
+            {
+              "node": "Booking",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "Extraire vols",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Booking": {
+        "main": [
+          [
+            {
+              "node": "Extraire vols",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Extraire vols": {
+        "main": [
+          [
+            {
+              "node": "Fusion offres",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
       "code_hotels": {
         "main": [
           [
             {
+              "node": "Fusion offres",
+              "type": "main",
+              "index": 1
+            }
+          ]
+        ]
+      },
+      "Fusion offres": {
+        "main": [
+          [
+            {
               "node": "verification",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Charger aéroports": {
+        "main": [
+          [
+            {
+              "node": "Préparer géocodage",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Préparer géocodage": {
+        "main": [
+          [
+            {
+              "node": "Localiser destination",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Localiser destination": {
+        "main": [
+          [
+            {
+              "node": "Vérifier aéroports",
               "type": "main",
               "index": 0
             }

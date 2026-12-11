@@ -1,0 +1,9 @@
+{
+  "departure_city": "Paris",
+  "budget_eur": 600,
+  "travellers": 1,
+  "date_depart": "2027-01-10",
+  "date_retour": "2027-01-15",
+  "style": "Culture et découverte",
+  "zone_voyage": "Europe"
+}

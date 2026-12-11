@@ -1,0 +1,9 @@
+{
+  "city": "Athènes",
+  "prix_transport_eur": 158,
+  "prix_hebergement_eur": 72,
+  "depenses_estimees": {"repas": 180, "transports_locaux": 30, "activites": 40, "marge": 40},
+  "cout_total_estime_eur": 520,
+  "budget_restant_eur": 80,
+  "statut_budget": "compatible_estime"
+}
