@@ -51,13 +51,14 @@ L'accès peut être assuré par un tunnel SSH. Les recherches SerpApi consomment
 
 ## Tests et limites
 
-Un premier test réel depuis Streamlit a retourné cinq destinations européennes et des offres d'hébergement. Un second test limité à trois destinations a obtenu trois vols aller-retour et leurs hôtels : pour Athènes, le transport était affiché à 158 €, l'hôtel à 72 € et le total estimé à 520 € pour un budget de 600 €. Les deux autres destinations dépassaient ce budget estimé. Ces valeurs sont des résultats ponctuels, pas des tarifs actuels. Les liens de réservation n'étaient pas fournis dans l'offre inspectée. Les prix et disponibilités doivent être confirmés auprès du vendeur.
+Un premier test réel depuis Streamlit a retourné cinq destinations européennes et des offres d'hébergement. Un second test limité à trois destinations a obtenu trois vols aller-retour et leurs hôtels : pour Athènes, le transport était affiché à 158 €, l'hôtel à 72 € et le total estimé à 520 € pour un budget de 600 €. Le retour arrivait toutefois le lendemain de la date demandée : le budget ne couvre pas nécessairement les frais supplémentaires. Les deux autres destinations dépassaient le budget estimé. Ces valeurs sont des résultats ponctuels, pas des tarifs actuels. Les liens de réservation n'étaient pas fournis dans l'offre inspectée. Les prix et disponibilités doivent être confirmés auprès du vendeur.
 
 La recherche aérienne exige des codes IATA d'aéroports identifiés et une correspondance géographique contrôlée. Les prix de groupe et l'occupation des hôtels ne sont pas considérés comme vérifiés lorsque les informations nécessaires manquent. Les liens de réservation ne sont affichés que lorsqu'un lien utilisable est disponible. La couverture des pays du filtre géographique est volontairement limitée aux graphies reconnues.
 
 ## Organisation
 
 - `travelpilot_app.py` : interface Streamlit.
+- `country_names_fr.json` : traduction des noms de pays pour l’affichage.
 - `workflows/` : exports n8n sans credentials, à réassocier après import.
 - `data/airports-index.json` : référence aéroportuaire nécessaire au contrôle des codes.
 - `.env.example` et `requirements.txt` : configuration et dépendances.
