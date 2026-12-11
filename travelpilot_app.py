@@ -1,7 +1,9 @@
 """Interface Streamlit de TravelPilot, connectée au webhook n8n protégé."""
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from html import escape
+import json
 import os
+from pathlib import Path
 
 import requests
 import streamlit as st
@@ -11,6 +13,52 @@ st.set_page_config(page_title="TravelPilot", page_icon="✈️", layout="wide")
 WEBHOOK_URL = os.environ.get("TRAVELPILOT_WEBHOOK_URL", "http://127.0.0.1:5678/webhook/travelpilot")
 HEADER_NAME = os.environ.get("TRAVELPILOT_HEADER_NAME", "")
 HEADER_VALUE = os.environ.get("TRAVELPILOT_HEADER_VALUE", "")
+
+with Path(__file__).with_name("country_names_fr.json").open(encoding="utf-8") as file:
+    COUNTRY_NAMES = {key.casefold(): value for key, value in json.load(file).items()}
+
+
+def country_in_french(name):
+    name = str(name or "").strip()
+    return COUNTRY_NAMES.get(name.casefold(), name)
+
+
+def parse_flight_time(value):
+    try:
+        return datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except (ValueError, TypeError):
+        return None
+
+
+def format_time(value):
+    moment = parse_flight_time(value)
+    return moment.strftime("%d/%m/%Y à %H h %M") if moment else "Horaire indisponible"
+
+
+def format_duration(minutes):
+    if not isinstance(minutes, (int, float)) or isinstance(minutes, bool) or minutes < 0:
+        return "Durée indisponible"
+    hours, minutes = divmod(int(minutes), 60)
+    return f"{hours} h {minutes:02d}" if hours else f"{minutes} min"
+
+
+def final_arrival_date(voyage):
+    flights = voyage.get("flights") or {}
+    legs = flights.get("retour") or []
+    if not legs:
+        return None
+    arrival = parse_flight_time((legs[-1].get("arrival") or {}).get("time"))
+    return arrival.date() if arrival else None
+
+
+def return_mismatch(voyage, requested_date):
+    actual = final_arrival_date(voyage)
+    return actual is not None and actual != requested_date
+
+
+def return_needs_check(voyage, requested_date):
+    legs = (voyage.get("flights") or {}).get("retour") or []
+    return bool(legs) and (final_arrival_date(voyage) is None or return_mismatch(voyage, requested_date))
 
 st.markdown("""
 <style>
@@ -79,22 +127,63 @@ def budget_card(voyage, budget):
     st.markdown(f'<div class="budget-grid">{tiles}</div>{chart}<div class="budget-footnote">Offres à confirmer · Dépenses sur place estimées</div>', unsafe_allow_html=True)
 
 
-def display_flights(voyage):
+def display_flights(voyage, requested_return):
     flights = voyage.get("flights") or {}
     if not flights:
         return
     st.markdown("**Vols aller-retour**")
+    st.caption("Horaires locaux des aéroports.")
     for label, key in [("Aller", "aller"), ("Retour", "retour")]:
         legs = flights.get(key) or []
         if not legs:
             continue
-        duration = flights.get(f"{key}_duration")
-        detail = f"{len(legs) - 1} escale(s)" + (f" · {duration} min" if duration else "")
-        st.caption(f"{label} · {detail}")
-        for leg in legs:
+        duration = format_duration(flights.get(f"{key}_duration"))
+        first_departure = parse_flight_time((legs[0].get("departure") or {}).get("time"))
+        final_arrival = parse_flight_time((legs[-1].get("arrival") or {}).get("time"))
+        stops = len(legs) - 1
+        st.markdown(f"**{label}** · {stops} escale{'s' if stops != 1 else ''} · {duration}")
+        if first_departure and final_arrival:
+            days = (final_arrival.date() - first_departure.date()).days
+            if days == 1:
+                st.info("Arrivée le lendemain du départ de ce trajet.")
+            elif days > 1:
+                st.info(f"Arrivée {days} jours après le départ de ce trajet.")
+        for index, leg in enumerate(legs):
             departure = leg.get("departure") or {}
             arrival = leg.get("arrival") or {}
-            st.write(f"{leg.get('airline') or 'Compagnie non précisée'} {leg.get('flight_number') or ''}  ·  {departure.get('id', '')} {departure.get('time', '')} → {arrival.get('id', '')} {arrival.get('time', '')}")
+            takeoff = parse_flight_time(departure.get("time"))
+            landing = parse_flight_time(arrival.get("time"))
+            airline = leg.get("airline") or "Compagnie non précisée"
+            flight_number = leg.get("flight_number") or ""
+            st.write(f"{airline} {flight_number} · {format_duration(leg.get('duration'))}")
+            st.write(f"{departure.get('id') or 'Départ'} · {format_time(departure.get('time'))}  →  {arrival.get('id') or 'Arrivée'} · {format_time(arrival.get('time'))}")
+            if takeoff and landing and landing.date() > takeoff.date():
+                delta = (landing.date() - takeoff.date()).days
+                st.info("Arrivée le lendemain du départ." if delta == 1 else f"Arrivée {delta} jours après le départ.")
+            if index < len(legs) - 1:
+                next_departure = legs[index + 1].get("departure") or {}
+                next_time = parse_flight_time(next_departure.get("time"))
+                same_airport = arrival.get("id") and arrival.get("id") == next_departure.get("id")
+                if same_airport and landing and next_time:
+                    try:
+                        wait = (next_time - landing).total_seconds() / 60
+                    except TypeError:
+                        wait = -1
+                    if wait >= 0:
+                        text = f"Escale à {arrival['id']} : {format_duration(wait)}"
+                        if wait >= 240:
+                            st.warning(f"Escale longue — {text}.")
+                        else:
+                            st.caption(text)
+                elif arrival.get("id") and next_departure.get("id") and not same_airport:
+                    st.warning("Changement d’aéroport pendant la correspondance : transfert à vérifier.")
+    actual = final_arrival_date(voyage)
+    if actual and actual != requested_return:
+        st.warning(f"Date de retour demandée : {requested_return:%d/%m/%Y}. Arrivée réelle : {actual:%d/%m/%Y}. Vérifiez les éventuels frais supplémentaires avant de réserver.")
+    elif actual:
+        st.caption(f"Arrivée du retour le {actual:%d/%m/%Y}, conforme à la date demandée.")
+    elif flights.get("retour"):
+        st.warning("La date réelle d’arrivée du retour est indisponible : la correspondance avec votre date demandée ne peut pas être vérifiée.")
     for offer in flights.get("booking") or []:
         link = offer.get("link") or ""
         if link.startswith("https://"):
@@ -153,14 +242,16 @@ if send:
         st.warning("Aucune destination disponible pour cette recherche.")
         st.stop()
     order = {"compatible_estime": 0, "verification_incomplete": 1, "hors_budget_estime": 2}
-    destinations = sorted((x for x in destinations if isinstance(x, dict)), key=lambda x: order.get((x.get("voyage") or {}).get("statut_budget"), 1))
+    destinations = sorted((x for x in destinations if isinstance(x, dict)), key=lambda x: (return_needs_check(x.get("voyage") or {}, end), order.get((x.get("voyage") or {}).get("statut_budget"), 1)))
     st.markdown(f'<div class="section-kicker">02 / Votre sélection</div><div class="section-title">Des idées pour votre prochain départ</div><div class="section-copy">{len(destinations)} destinations · {(end-start).days} nuits · budget de {escape(euro(budget))}</div>', unsafe_allow_html=True)
     for index, item in enumerate(destinations, 1):
         voyage = item.get("voyage") or {}
         status = voyage.get("statut_budget", "verification_incomplete")
         labels = {"compatible_estime": ("Budget estimé compatible", "good"), "hors_budget_estime": ("Au-dessus du budget", "over"), "verification_incomplete": ("Budget incomplet", "unknown")}
         label, variant = labels.get(status, labels["verification_incomplete"])
-        city, country = escape(str(item.get("city") or "Destination")), escape(str(item.get("country") or ""))
+        if return_needs_check(voyage, end):
+            label, variant = "Retour à vérifier", "unknown"
+        city, country = escape(str(item.get("city") or "Destination")), escape(country_in_french(item.get("country")))
         mode = {"train": "Train", "flight": "Avion"}.get(item.get("transport_mode"), "Transport à préciser")
         season = escape(str(item.get("season") or "Saison non renseignée"))
         with st.container(border=True):
@@ -172,7 +263,9 @@ if send:
             budget_card(voyage, budget)
             if status == "verification_incomplete":
                 st.caption("Le transport ou l’hébergement manque : la compatibilité avec votre budget ne peut pas être confirmée.")
-            display_flights(voyage)
+            if return_mismatch(voyage, end):
+                st.caption("Budget calculé pour les dates demandées ; il ne tient pas nécessairement compte des frais liés à une arrivée plus tardive.")
+            display_flights(voyage, end)
             hotels = voyage.get("hotels") or []
             if hotels:
                 with st.expander(f"Hébergements disponibles · {len(hotels)} offres"):
