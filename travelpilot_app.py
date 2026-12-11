@@ -18,8 +18,8 @@ HEADER_VALUE = os.environ.get("TRAVELPILOT_HEADER_VALUE", "")
 st.title("✈️ TravelPilot")
 st.caption("Planificateur de voyage avec n8n, Ollama et Qwen 3.5")
 st.info(
-    "Version expérimentale : les destinations sont des suggestions de l'IA. "
-    "Les tarifs, la disponibilité des vols et des hébergements ne sont pas encore vérifiés."
+    "Les destinations sont proposées par l'IA. Les offres d'hôtels, lorsqu'elles sont disponibles, "
+    "proviennent de la recherche réelle ; prix, occupation et frais restent à confirmer. Les vols ne sont pas encore vérifiés."
 )
 
 with st.form("travel_request"):
@@ -91,44 +91,49 @@ if send:
         st.stop()
 
     st.success(f"{len(destinations)} destinations proposées pour {int((end - start).days)} nuits et {budget:,.0f} € de budget total.")
+    order = {"compatible_estime": 0, "verification_incomplete": 1, "hors_budget_estime": 2}
+    destinations = sorted((x for x in destinations if isinstance(x, dict)), key=lambda x: order.get((x.get("voyage") or {}).get("statut_budget"), 1))
     for i, item in enumerate(destinations, start=1):
-        if not isinstance(item, dict):
-            continue
         city = str(item.get("city", "Destination inconnue"))
         country = str(item.get("country", ""))
+        voyage = item.get("voyage") or {}
+        status = voyage.get("statut_budget", "verification_incomplete")
+        messages = {"compatible_estime": "Compatible avec le budget estimé", "hors_budget_estime": "Dépasse le budget estimé", "verification_incomplete": "Budget impossible à vérifier avec les données disponibles"}
         with st.container(border=True):
             st.subheader(f"{i}. {city}, {country}")
-            st.write(item.get("reason", "Aucune explication fournie."))
-            c1, c2 = st.columns(2)
-            with c1:
-                st.markdown("**Adéquation estimée au budget**")
-                st.write(item.get("budget_fit", "Non évaluée"))
-                st.markdown("**Saison**")
-                st.write(item.get("season", "Non renseignée"))
-            with c2:
-                st.markdown("**Risques de dépassement du budget**")
-                st.write(item.get("cost_risks", "Non renseignés"))
-
-            voyage = item.get("voyage") or {}
+            st.write("Saison :", item.get("season", "Non renseignée"))
             st.markdown("**Transport et budget**")
-            st.write("Mode :", item.get("transport_mode") or "Non renseigné")
-            st.write("Statut :", voyage.get("statut_budget", "verification_incomplete"))
+            mode = item.get("transport_mode")
+            st.write("Mode :", {"train": "Train", "flight": "Avion"}.get(mode, "Non renseigné"))
+            if mode == "train" and voyage.get("prix_transport_eur") is None:
+                st.info("Tarif ferroviaire indisponible : le trajet en train n’est pas chiffré.")
+            elif mode == "flight" and voyage.get("prix_transport_eur") is None:
+                st.info("Aucun tarif aérien aller-retour vérifié disponible.")
+            st.write(messages.get(status, messages["verification_incomplete"]))
             total = voyage.get("cout_total_estime_eur")
             remaining = voyage.get("budget_restant_eur")
             if total is None or remaining is None:
-                st.warning("Budget non vérifié : transport ou hébergement indisponible ou incomplet.")
+                st.warning("Transport ou hébergement indisponible ou incomplet : aucune compatibilité budgétaire ne peut être confirmée.")
             else:
                 st.write(f"Total estimé : {total:.2f} € — budget restant : {remaining:.2f} €")
+            estimates = voyage.get("depenses_estimees") or {}
+            if estimates:
+                st.caption("Hypothèses pour le séjour, non issues des API :")
+                for label, key in [("Repas", "repas"), ("Transports locaux", "transports_locaux"), ("Activités", "activites"), ("Marge", "marge")]:
+                    if estimates.get(key) is not None:
+                        st.write(f"{label} : {estimates[key]} €")
             st.markdown("**Hôtels trouvés**")
             hotels = voyage.get("hotels") or []
             if not hotels:
-                st.info("Aucune offre d'hôtel disponible.")
+                st.info("Aucune offre d’hôtel disponible.")
             for hotel in hotels:
-                st.write(f"{hotel.get('name', 'Hôtel')} — note : {hotel.get('rating') or 'non disponible'}")
+                rating = hotel.get("rating")
+                rating_text = f"{rating:.1f}/5" if isinstance(rating, (int, float)) else "non disponible"
+                st.write(f"{hotel.get('name', 'Hôtel')} — note : {rating_text}")
                 if hotel.get("total_eur") is not None:
                     st.write(f"Prix affiché pour le séjour : {hotel['total_eur']} € — occupation et frais à confirmer.")
                 if (hotel.get("link") or "").startswith("https://"):
-                    st.link_button("Voir l'offre", hotel["link"])
+                    st.link_button("Voir l’offre", hotel["link"])
 
     st.caption(result.get("disclaimer", "Les prix doivent être vérifiés avant toute réservation."))
     with st.expander("Afficher la réponse JSON pour débogage"):
