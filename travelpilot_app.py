@@ -81,9 +81,26 @@ st.markdown("""
 .stApp input,.stApp [data-baseweb="input"],.stApp [data-baseweb="base-input"],.stApp [data-baseweb="select"] > div {background:#f8f9f6!important;color:#223a40!important;border-color:#dde5de!important;border-radius:10px!important;}
 .stApp input::placeholder {color:#849390;}
 .stApp [data-testid="stDateInput"] button,.stApp [data-testid="stNumberInput"] button {color:#315f5b;}
-.stApp [data-testid="stBaseButton-primary"] {background:#285d60;border:1px solid #285d60;border-radius:10px;color:#fff;font-weight:700;min-height:48px;}
-.stApp [data-testid="stBaseButton-primary"] p {color:#fff!important;}
-.stApp [data-testid="stBaseButton-primary"]:hover {background:#1d484b;border-color:#1d484b;color:#fff;}
+
+
+.stApp [data-testid="stFormSubmitButton"] button {
+    background: #285d60 !important;
+    border: 1px solid #285d60 !important;
+    border-radius: 10px;
+    color: #ffffff !important;
+    min-height: 60px;
+}
+
+.stApp [data-testid="stFormSubmitButton"] button p {
+    color: #ffffff !important;
+    font-size: 22px !important;
+    font-weight: 700 !important;
+}
+
+.stApp [data-testid="stFormSubmitButton"] button:hover {
+    background: #1d484b !important;
+    border-color: #1d484b !important;
+}
 .stApp [data-testid="stSpinner"] {background:#edf5f1;border:1px solid #d5e6db;border-radius:10px;color:#285d60;padding:12px 15px;}
 .stApp [data-testid="stSpinner"] p {color:#285d60!important;font-weight:600;}
 .stApp [data-testid="stSpinner"] svg {color:#285d60;}
@@ -137,6 +154,11 @@ def display_flights(voyage, requested_return):
     if not flights:
         return
     st.markdown("**Vols aller-retour**")
+    if flights.get("price_eur") is not None:
+        if flights.get("price_status") == "unverified":
+            st.write(f"Tarif affiché pour cette recherche : {euro(flights['price_eur'])} — montant total pour les voyageurs à confirmer.")
+        else:
+            st.write(f"Tarif aller-retour : {euro(flights['price_eur'])} — prix à confirmer.")
     st.caption("Horaires locaux des aéroports.")
     for label, key in [("Aller", "aller"), ("Retour", "retour")]:
         legs = flights.get(key) or []
@@ -264,7 +286,10 @@ if send:
             if item.get("transport_mode") == "train" and voyage.get("prix_transport_eur") is None:
                 st.info("Le tarif ferroviaire n’est pas disponible pour cette destination.")
             elif item.get("transport_mode") == "flight" and voyage.get("prix_transport_eur") is None:
-                st.info("Aucun tarif aérien aller-retour vérifié n’est disponible pour le moment.")
+                if (voyage.get("flights") or {}).get("price_eur") is not None:
+                    st.info("Un tarif aérien est disponible ci-dessous ; le montant total pour les voyageurs reste à confirmer.")
+                else:
+                    st.info("Aucun tarif aérien aller-retour vérifié n’est disponible pour le moment.")
             budget_card(voyage, budget)
             if status == "verification_incomplete":
                 st.caption("Le transport ou l’hébergement manque : la compatibilité avec votre budget ne peut pas être confirmée.")
@@ -283,7 +308,7 @@ if send:
                             st.caption(rating_text)
                         with right_hotel:
                             st.markdown(f"**{euro(hotel.get('total_eur'))}**")
-                            st.caption("pour le séjour")
+                            st.caption("pour le séjour" if hotel.get("price_status") == "verified_total" else "séjour et occupation à confirmer")
                         link = hotel.get("link") or ""
                         if link.startswith("https://"):
                             st.link_button("Voir l’offre", link)
