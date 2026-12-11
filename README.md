@@ -1,114 +1,214 @@
 # TravelPilot
 
-TravelPilot aide à explorer des destinations à partir d'une ville de départ, de dates, d'un budget global et de préférences. Une interface Streamlit transmet la demande à un workflow n8n protégé ; Qwen propose des destinations, puis n8n applique des contrôles géographiques et recherche des offres.
+Planificateur de voyages combinant recommandation par LLM, recherche de vols et d'hébergements et estimation budgétaire avec n8n, Ollama, SerpApi et Streamlit.
 
-## Fonctionnement
+## Présentation
 
-Le modèle `qwen3.5:35b`, appelé avec une Basic LLM Chain et Ollama, propose des destinations sans connaître les prix en temps réel. Un traitement JavaScript filtre ensuite les résultats par zone, puis transmet chaque destination au sous-workflow de recherche. Celui-ci interroge Google Hotels par SerpApi et, lorsque les aéroports sont vérifiés, peut interroger Google Flights.
+TravelPilot propose des destinations à partir d'une ville de départ, de dates, d'un budget global et des préférences du voyageur. Les suggestions de Qwen sont ensuite confrontées aux offres récupérées via les API pour estimer le coût du séjour.
 
-Les dépenses de repas, transports locaux, activités et marge sont des hypothèses calculées en JavaScript. Le budget n'est considéré comme vérifiable que si les coûts essentiels de transport et d'hébergement sont disponibles. Les tarifs ferroviaires ne sont pas fournis : une destination en train reste sans coût de transport chiffré.
+L'objectif est de distinguer les destinations compatibles avec le budget estimé de celles qui le dépassent ou pour lesquelles les informations disponibles sont insuffisantes.
 
-```mermaid
-flowchart LR
-    UI[Streamlit] --> Hook[Webhook authentifié]
-    Hook --> Qwen[Basic LLM Chain · Qwen / Ollama]
-    Qwen --> Filtre[Filtrage géographique]
-    Filtre --> Recherche[Sous-workflow par destination]
-    Recherche --> Budget[Offres et budget]
-    Budget --> UI
-```
+## Fonctionnalités
 
-```mermaid
-flowchart LR
-    Input[Destination] --> Aeroports[Référence aéroports et localisation]
-    Aeroports --> Aller[Google Flights · aller]
-    Aller --> Retour[Google Flights · retour]
-    Retour --> Booking[Options de réservation si disponibles]
-    Booking --> Fusion[Fusion des offres]
-    Input --> Hotels[Google Hotels]
-    Hotels --> Selection[Sélection des hébergements]
-    Selection --> Fusion
-    Fusion --> Verification[Calcul et statut budgétaire]
-```
+- Interface Streamlit avec formulaire de recherche.
+- Recommandation de destinations avec Qwen 3.5 35B.
+- Filtrage géographique et vérification des codes IATA.
+- Recherche de vols aller-retour et d'hébergements via SerpApi.
+- Récupération des options de réservation lorsqu'elles sont disponibles.
+- Calcul du budget global et de la somme restante.
+- Classement des destinations selon les informations budgétaires disponibles.
+- Communication entre Streamlit et n8n via un webhook authentifié.
 
-L'appel de retour dépend du jeton de l'offre aller ; l'appel de réservation dépend d'un jeton fourni par la réponse. Les vols et les hôtels indisponibles restent explicitement signalés.
+## Architecture
 
-## Captures d’écran
+<p align="center">
+  <img src="screenshots/architecture.svg" width="100%" alt="Architecture fonctionnelle de TravelPilot">
+</p>
 
-Les captures présentent une recherche réelle pour une personne. Les prix et disponibilités correspondent à ce test ponctuel et doivent être confirmés avant réservation.
+Le système repose sur deux workflows n8n : un workflow principal chargé de la recommandation et de l'orchestration, et un sous-workflow dédié à la recherche des offres et au calcul budgétaire.
 
-**Recherche**
+<details>
+<summary><b>Voir les workflows n8n complets</b></summary>
 
-![Formulaire de recherche TravelPilot](screenshots/formulaire.png)
+### Workflow principal
 
-**Résultat : vol et budget estimé**
+![Workflow principal TravelPilot](screenshots/workflow-principal.png)
 
-![Destination, vol aller-retour et budget estimé](screenshots/resultat-vol-budget.png)
+### Sous-workflow de recherche dynamique
 
-**Hébergements**
+![Vue d'ensemble du sous-workflow](screenshots/recherche-vue-ensemble.png)
 
-![Offres d’hébergement pour la destination](screenshots/hebergements.png)
-
-**Exemple d’une escale longue**
-
-![Détail d’un itinéraire avec escale longue](screenshots/escale.png)
-
-### Workflows n8n
-
-**Workflow principal**
-
-![Workflow principal TravelPilot dans n8n](screenshots/workflow-principal.png)
-
-**Sous-workflow de recherche : vue d’ensemble**
-
-![Sous-workflow de recherche des vols et hébergements](screenshots/recherche-vue-ensemble.png)
-
-**Détail de la recherche des vols**
+### Recherche des vols
 
 ![Vérification des aéroports et recherche des vols](screenshots/recherche-vols.png)
 
-**Recherche des hébergements**
+### Recherche des hébergements
 
-![Nœuds de recherche et de sélection des hébergements](screenshots/recherche-hebergements.png)
+![Recherche et sélection des hébergements](screenshots/recherche-hebergements.png)
 
-**Fusion et vérification du budget**
+### Fusion des offres et vérification du budget
 
-![Nœuds de fusion des offres et de vérification du budget](screenshots/recherche-budget.png)
+![Fusion des offres et calcul budgétaire](screenshots/recherche-budget.png)
 
-## Installation
+</details>
 
-1. Installer Python, n8n et Ollama, puis disposer du modèle `qwen3.5:35b`.
-2. Installer les dépendances : `pip install -r requirements.txt`.
-3. Importer les deux fichiers de `workflows/` dans n8n. Associer le sous-workflow de recherche dans le nœud `Recherche par destination` du workflow principal.
-4. Configurer dans n8n les credentials Ollama, Header Auth pour le webhook et Query Auth pour la clé SerpApi. Associer le même credential SerpApi aux requêtes Google Hotels et Google Flights.
-5. Copier `data/airports-index.json` dans le répertoire autorisé par n8n pour la lecture de fichiers et adapter le chemin du nœud `Lire aéroports`. La référence est construite à partir des [données publiques OurAirports](https://ourairports.com/data/). La localisation utilise Nominatim/OpenStreetMap.
-6. Renseigner les variables décrites dans `.env.example`, sans publier de fichier `.env`. Le nom et la valeur de l'en-tête doivent correspondre au credential Header Auth.
-7. Publier le sous-workflow puis le workflow principal. Lancer l'interface en accès privé :
+## Fonctionnement
+
+### Recommandation des destinations
+
+Le formulaire Streamlit transmet les critères de recherche au webhook n8n protégé par Header Auth. Une Basic LLM Chain, connectée à Qwen 3.5 35B via Ollama, génère des destinations adaptées aux préférences de l'utilisateur.
+
+Les réponses sont contrôlées en JavaScript, notamment pour respecter la zone géographique demandée. Chaque destination retenue est transmise au sous-workflow de recherche.
+
+### Recherche dynamique des offres
+
+Le sous-workflow comporte deux branches :
+
+| Branche | Fonctionnement |
+|---|---|
+| Transport | Contrôle des aéroports et de leur localisation, recherche Google Flights aller-retour, extraction des prix et des options de réservation disponibles. |
+| Hébergement | Recherche Google Hotels, extraction et sélection des offres selon le budget et les informations disponibles. |
+
+Les codes IATA sont contrôlés à partir d'une référence issue d'OurAirports et d'une localisation via Nominatim/OpenStreetMap. Pour les vols, la recherche du retour dépend du jeton de l'offre aller ; les options de réservation dépendent d'un jeton fourni par la réponse.
+
+### Vérification budgétaire
+
+Les résultats des deux branches sont réunis. Les coûts de transport et d'hébergement issus des API sont distingués des dépenses estimées en JavaScript : repas, transports locaux, activités et marge de sécurité.
+
+Un budget dont un coût essentiel est indisponible reste incomplet. Les tarifs ferroviaires ne sont pas inventés. Les résultats sont agrégés puis renvoyés à Streamlit au format JSON.
+
+## Démonstration
+
+### Interface de recherche
+
+![Formulaire de recherche TravelPilot](screenshots/formulaire.png)
+
+### Résultat : vol et budget estimé
+
+![Destination, vol aller-retour et budget estimé](screenshots/resultat-vol-budget.png)
+
+Exemple d'une recherche réelle pour une personne, avec un budget de 600 €.
+
+<details>
+<summary><b>Voir les hébergements et le détail d'un itinéraire</b></summary>
+
+### Hébergements
+
+![Offres d'hébergement](screenshots/hebergements.png)
+
+### Exemple d'une escale longue
+
+![Détail d'un itinéraire avec escale longue](screenshots/escale.png)
+
+</details>
+
+Les tarifs et disponibilités correspondent à un test ponctuel et doivent être confirmés auprès des vendeurs avant toute réservation.
+
+## Technologies utilisées
+
+| Technologie | Utilisation |
+|---|---|
+| Python / Streamlit | Interface et communication avec le webhook |
+| n8n | Orchestration des workflows |
+| Ollama / Qwen 3.5 35B | Génération des recommandations |
+| JavaScript | Validation, filtrage, traitement des offres et calcul budgétaire |
+| SerpApi | Recherche Google Flights et Google Hotels |
+| OurAirports | Référence des aéroports |
+| Nominatim / OpenStreetMap | Localisation des destinations |
+| RunPod | Exécution du modèle sur GPU |
+
+## Installation et configuration
+
+### 1. Cloner le dépôt
+
+```bash
+git clone https://github.com/Youdas-bedh/travelpilot.git
+cd travelpilot
+pip install -r requirements.txt
+```
+
+### 2. Préparer le modèle
+
+Disposer d'une installation fonctionnelle de n8n et d'Ollama, ainsi que des ressources nécessaires à l'exécution du modèle.
+
+```bash
+ollama pull qwen3.5:35b
+```
+
+### 3. Importer les workflows n8n
+
+Importer les deux fichiers :
+
+- [`travel_agent.json`](workflows/travel_agent.json)
+- [`recherche_dynamique.json`](workflows/recherche_dynamique.json)
+
+Associer le sous-workflow de recherche au nœud `Recherche par destination` du workflow principal.
+
+### 4. Configurer les services
+
+- Associer le credential Ollama à la chaîne LLM.
+- Configurer Header Auth pour le webhook.
+- Configurer Query Auth pour la clé SerpApi et l'associer aux requêtes Google Flights et Google Hotels.
+- Copier `data/airports-index.json` dans un répertoire dont la lecture est autorisée par n8n, puis adapter le chemin du nœud `Lire aéroports`. La référence est construite à partir des [données publiques OurAirports](https://ourairports.com/data/).
+- Définir les variables d'environnement décrites dans [`.env.example`](.env.example). L'en-tête et sa valeur doivent correspondre au credential Header Auth. Ne pas publier les secrets.
+- Publier le sous-workflow puis le workflow principal.
+
+### 5. Lancer Streamlit
 
 ```bash
 streamlit run travelpilot_app.py --server.address 127.0.0.1 --server.port 8502
 ```
 
-L'accès peut être assuré par un tunnel SSH. Les recherches SerpApi consomment le quota du compte, potentiellement plusieurs recherches par destination.
+L'interface est accessible localement sur le port 8502 ou via un tunnel SSH en cas de déploiement distant.
 
-## Tests et limites
+Les recherches SerpApi consomment le quota du compte, potentiellement plusieurs requêtes par destination.
 
-Un premier test réel depuis Streamlit a retourné cinq destinations européennes et des offres d'hébergement. Un second test limité à trois destinations a obtenu trois vols aller-retour et leurs hôtels : pour Athènes, le transport était affiché à 158 €, l'hôtel à 72 € et le total estimé à 520 € pour un budget de 600 €. Le retour arrivait toutefois le lendemain de la date demandée : le budget ne couvre pas nécessairement les frais supplémentaires. Les deux autres destinations dépassaient le budget estimé. Ces valeurs sont des résultats ponctuels, pas des tarifs actuels. Les liens de réservation n'étaient pas fournis dans l'offre inspectée. Les prix et disponibilités doivent être confirmés auprès du vendeur.
+## Tests réalisés
 
-La recherche aérienne exige des codes IATA d'aéroports identifiés et une correspondance géographique contrôlée. Les prix de groupe et l'occupation des hôtels ne sont pas considérés comme vérifiés lorsque les informations nécessaires manquent. Les liens de réservation ne sont affichés que lorsqu'un lien utilisable est disponible. La couverture des pays du filtre géographique est volontairement limitée aux graphies reconnues.
+| Scénario | Résultat observé |
+|---|---|
+| Recherche depuis Streamlit | Testée de bout en bout |
+| Recommandation de destinations européennes | Cinq destinations obtenues lors d'un test |
+| Recherche aérienne et hôtelière | Vols aller-retour et hôtels obtenus pour trois destinations lors d'un test limité |
+| Calcul du budget | Comparaison avec le budget demandé sur les résultats disponibles |
 
-## Organisation
+Pour Athènes, un test a retourné un transport à 158 €, un hébergement à 72 € et un total estimé de 520 € pour un budget de 600 €. Le vol retour arrivait cependant le lendemain de la date demandée : les frais supplémentaires éventuels n'étaient pas nécessairement couverts par cette estimation. Les deux autres destinations dépassaient le budget estimé.
 
-- `travelpilot_app.py` : interface Streamlit.
-- `country_names_fr.json` : traduction des noms de pays pour l’affichage.
-- `workflows/` : exports n8n sans credentials, à réassocier après import.
-- `data/airports-index.json` : référence aéroportuaire nécessaire au contrôle des codes.
-- `.env.example` et `requirements.txt` : configuration et dépendances.
+## Limites
+
+- Les prix sont des offres ponctuelles et non des tarifs garantis.
+- Les dépenses sur place restent des estimations.
+- Les tarifs ferroviaires ne sont pas disponibles.
+- Les liens de réservation ne sont affichés que lorsqu'un lien utilisable est fourni. Aucun n'était disponible dans l'offre inspectée lors du test décrit.
+- Les prix pour plusieurs voyageurs et l'occupation des hôtels restent à confirmer lorsque les informations nécessaires manquent.
+- La recherche aérienne dépend de l'identification des aéroports et le filtrage géographique des graphies reconnues.
+
+## Organisation du dépôt
+
+```text
+travelpilot/
+├── README.md
+├── travelpilot_app.py
+├── country_names_fr.json
+├── requirements.txt
+├── .env.example
+├── .gitignore
+├── .streamlit/
+├── data/
+│   └── airports-index.json
+├── workflows/
+│   ├── travel_agent.json
+│   └── recherche_dynamique.json
+├── examples/
+│   ├── request.json
+│   └── response-extrait.json
+└── screenshots/
+```
 
 ## Auteur
 
 **Youdas Bedhouche**
 
-Projet personnel consacré à la recommandation de voyages, à l'orchestration de LLM et à l'intégration d'API.
+Projet personnel consacré à l'orchestration de LLM, à la recommandation de voyages et à l'intégration d'API.
 
 [Profil GitHub](https://github.com/Youdas-bedh)
