@@ -50,11 +50,19 @@ Les captures présentent une recherche réelle pour une personne. Les prix et di
 ![Offres d’hébergement pour la destination](screenshots/hebergements.png)
 
 <details>
-<summary>Voir une escale longue et le workflow principal n8n</summary>
+<summary>Voir une escale longue et les workflows n8n</summary>
 
 ![Détail d’un itinéraire avec escale longue](screenshots/escale.png)
 
 ![Workflow principal TravelPilot dans n8n](screenshots/workflow-principal.png)
+
+**Sous-workflow de recherche : vue d’ensemble**
+
+![Sous-workflow de recherche des vols et hébergements](screenshots/recherche-vue-ensemble.png)
+
+**Détail de la recherche des vols**
+
+![Vérification des aéroports et recherche des vols](screenshots/recherche-vols.png)
 
 </details>
 
