@@ -76,12 +76,17 @@ st.markdown("""
 .section-kicker {font-size:.72rem;letter-spacing:.15em;text-transform:uppercase;color:#b0714f;font-weight:700;margin:28px 0 4px;}
 .section-title {font-family:'Playfair Display',serif;color:#182a36;font-size:1.75rem;line-height:1.25;margin:0 0 8px;}
 .section-copy {color:#687a7f;font-size:.92rem;margin:0 0 18px;}
-.stApp [data-testid="stForm"] {background:#fff;border:1px solid #e6e9e4;border-radius:20px;padding:24px 26px;box-shadow:0 10px 32px rgba(27,53,51,.045);}
-.stApp [data-testid="stVerticalBlockBorderWrapper"] > div {background:#fff;border:1px solid #e5e9e4;border-radius:20px;padding:22px;box-shadow:0 8px 26px rgba(31,59,54,.045);}
-.stApp input,.stApp [data-baseweb="select"] > div {background:#f8f9f6!important;color:#223a40!important;border-color:#dde5de!important;border-radius:10px!important;}
+.stApp [data-testid="stForm"] {background:#fff;border:1px solid #e3e9e4;border-radius:20px;padding:24px 26px;box-shadow:0 8px 26px rgba(27,53,51,.035);}
+.stApp [data-testid="stVerticalBlockBorderWrapper"] > div {background:#fff;border:1px solid #e3e9e4;border-radius:20px;padding:22px;box-shadow:0 8px 26px rgba(31,59,54,.035);}
+.stApp input,.stApp [data-baseweb="input"],.stApp [data-baseweb="base-input"],.stApp [data-baseweb="select"] > div {background:#f8f9f6!important;color:#223a40!important;border-color:#dde5de!important;border-radius:10px!important;}
 .stApp input::placeholder {color:#849390;}
-.stApp [data-testid="stBaseButton-primary"] {background:#de805b;border:0;border-radius:10px;color:#fff;font-weight:700;min-height:48px;}
-.stApp [data-testid="stBaseButton-primary"]:hover {background:#c96e4a;color:#fff;}
+.stApp [data-testid="stDateInput"] button,.stApp [data-testid="stNumberInput"] button {color:#315f5b;}
+.stApp [data-testid="stBaseButton-primary"] {background:#285d60;border:1px solid #285d60;border-radius:10px;color:#fff;font-weight:700;min-height:48px;}
+.stApp [data-testid="stBaseButton-primary"] p {color:#fff!important;}
+.stApp [data-testid="stBaseButton-primary"]:hover {background:#1d484b;border-color:#1d484b;color:#fff;}
+.stApp [data-testid="stSpinner"] {background:#edf5f1;border:1px solid #d5e6db;border-radius:10px;color:#285d60;padding:12px 15px;}
+.stApp [data-testid="stSpinner"] p {color:#285d60!important;font-weight:600;}
+.stApp [data-testid="stSpinner"] svg {color:#285d60;}
 .stApp [data-testid="stBaseButton-secondary"],.stApp [data-testid="stLinkButton"] a {border-radius:9px;}
 .stApp [data-testid="stExpander"] {border-color:#e4e9e3;border-radius:12px;}
 .stApp [data-testid="stCaptionContainer"] p {color:#71827e;}
