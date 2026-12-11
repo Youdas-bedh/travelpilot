@@ -1,0 +1,136 @@
+[
+  {
+    "name": "TravelPilot - Recherche dynamique_secure",
+    "nodes": [
+      {
+        "id": "0a47c44e-374d-444e-a7fe-deb6a7bc936c",
+        "name": "Execute Sub-workflow Trigger",
+        "type": "n8n-nodes-base.executeWorkflowTrigger",
+        "typeVersion": 1.2,
+        "position": [
+          0,
+          0
+        ],
+        "parameters": {
+          "inputSource": "passthrough"
+        }
+      },
+      {
+        "id": "09785bed-bb05-4884-ae81-6760ec5454ea",
+        "name": "verification",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          720,
+          0
+        ],
+        "parameters": {
+          "mode": "runOnceForAllItems",
+          "jsCode": "return $input.all().map(({json: item}) => {\n const travelers = Number(item.travellers), nights = Number(item.nights), budget = Number(item.budget_eur);\n if (!Number.isInteger(travelers) || travelers < 1 || !Number.isInteger(nights) || nights < 1 || !Number.isFinite(budget) || budget <= 0) return {json:{...item, error:'Paramètres budgétaires invalides', statut_budget:'verification_incomplete'}};\n const transport = item.transport_mode === 'flight' && item.transport_price_status === 'verified_total' && Number.isFinite(item.transport_total_eur) && item.transport_total_eur >= 0 ? item.transport_total_eur : null;\n const hotel = item.hotel_price_status === 'verified_total' && Number.isFinite(item.hotel_total_eur) && item.hotel_total_eur >= 0 ? item.hotel_total_eur : null;\n const repas = 30 * (nights + 1) * travelers, local = 30 * travelers, activites = 40 * travelers, marge = 40 * travelers;\n const total = transport !== null && hotel !== null ? Math.round((transport + hotel + repas + local + activites + marge)*100)/100 : null;\n return {json:{...item, voyage:{transport_status: item.transport_mode === 'train' ? 'not_supported' : (transport === null ? 'unverified' : 'verified_total'),prix_transport_eur:transport,hotels:Array.isArray(item.hotels) ? item.hotels : [],prix_hebergement_eur:hotel,depenses_estimees:{repas,transports_locaux:local,activites,marge},cout_total_estime_eur:total,budget_restant_eur:total === null ? null : Math.round((budget-total)*100)/100,statut_budget:total === null ? 'verification_incomplete' : total <= budget ? 'compatible_estime' : 'hors_budget_estime',prix_a_confirmer:true}}};\n});"
+        }
+      },
+      {
+        "id": "680cec95-753c-40a2-bf8a-a6ca2000e2f9",
+        "name": "Hotels SerpApi",
+        "type": "n8n-nodes-base.httpRequest",
+        "typeVersion": 4.5,
+        "position": [
+          240,
+          0
+        ],
+        "parameters": {
+          "genericAuthType": "httpQueryAuth",
+          "queryParameters": {
+            "parameters": [
+              {
+                "value": "google_hotels",
+                "name": "engine"
+              },
+              {
+                "value": "={{ $json.city + \", \" + $json.country }}",
+                "name": "q"
+              },
+              {
+                "value": "={{ $json.date_depart }}",
+                "name": "check_in_date"
+              },
+              {
+                "value": "={{ $json.date_retour }}",
+                "name": "check_out_date"
+              },
+              {
+                "value": "={{ $json.travellers }}",
+                "name": "adults"
+              },
+              {
+                "value": "EUR",
+                "name": "currency"
+              }
+            ]
+          },
+          "authentication": "genericCredentialType",
+          "options": {
+            "timeout": 20000
+          },
+          "sendQuery": true,
+          "url": "https://serpapi.com/search"
+        },
+        "disabled": false,
+        "onError": "continueRegularOutput"
+      },
+      {
+        "id": "259ebac3-ecff-440c-babc-7aa0ce14995b",
+        "name": "code_hotels",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          480,
+          0
+        ],
+        "parameters": {
+          "jsCode": "const input = $('Execute Sub-workflow Trigger').item.json;\nconst properties = Array.isArray($json.properties) ? $json.properties : [];\nconst hotels = properties.filter(x => x && x.name).slice(0,5).map(x => ({name:x.name,rating:x.overall_rating ?? null,reviews:x.reviews ?? null,link:typeof x.link === 'string' && x.link.startsWith('https://') ? x.link : null,total_eur:typeof x.total_rate?.extracted_lowest === 'number' ? x.total_rate.extracted_lowest : null,nightly_eur:typeof x.rate_per_night?.extracted_lowest === 'number' ? x.rate_per_night.extracted_lowest : null,price_status:'unverified',note:'Occupation et frais à confirmer'}));\nreturn [{json:{...input,hotels,hotel_price_status:'unverified',hotel_total_eur:null,hotel_search_status:properties.length ? 'offers_need_verification' : 'unavailable'}}];",
+          "mode": "runOnceForAllItems"
+        }
+      }
+    ],
+    "connections": {
+      "Execute Sub-workflow Trigger": {
+        "main": [
+          [
+            {
+              "node": "Hotels SerpApi",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Hotels SerpApi": {
+        "main": [
+          [
+            {
+              "node": "code_hotels",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "code_hotels": {
+        "main": [
+          [
+            {
+              "node": "verification",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      }
+    },
+    "settings": {
+      "executionOrder": "v1"
+    },
+    "active": false
+  }
+]
