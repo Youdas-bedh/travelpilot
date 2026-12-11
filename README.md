@@ -33,6 +33,31 @@ flowchart LR
 
 L'appel de retour dépend du jeton de l'offre aller ; l'appel de réservation dépend d'un jeton fourni par la réponse. Les vols et les hôtels indisponibles restent explicitement signalés.
 
+## Captures d’écran
+
+Les captures présentent une recherche réelle pour une personne. Les prix et disponibilités correspondent à ce test ponctuel et doivent être confirmés avant réservation.
+
+**Recherche**
+
+![Formulaire de recherche TravelPilot](screenshots/formulaire.png)
+
+**Résultat : vol et budget estimé**
+
+![Destination, vol aller-retour et budget estimé](screenshots/resultat-vol-budget.png)
+
+**Hébergements**
+
+![Offres d’hébergement pour la destination](screenshots/hebergements.png)
+
+<details>
+<summary>Voir une escale longue et le workflow principal n8n</summary>
+
+![Détail d’un itinéraire avec escale longue](screenshots/escale.png)
+
+![Workflow principal TravelPilot dans n8n](screenshots/workflow-principal.png)
+
+</details>
+
 ## Installation
 
 1. Installer Python, n8n et Ollama, puis disposer du modèle `qwen3.5:35b`.
@@ -63,4 +88,3 @@ La recherche aérienne exige des codes IATA d'aéroports identifiés et une corr
 - `data/airports-index.json` : référence aéroportuaire nécessaire au contrôle des codes.
 - `.env.example` et `requirements.txt` : configuration et dépendances.
 
-Les captures réelles de l'interface et des workflows seront ajoutées après validation et masquage des informations personnelles.
