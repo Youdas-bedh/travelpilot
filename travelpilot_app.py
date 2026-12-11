@@ -64,18 +64,20 @@ if send:
 
     with st.spinner("Qwen étudie les destinations possibles…"):
         try:
-            response = requests.post(WEBHOOK_URL, json=payload, headers=headers, timeout=180)
-            response.raise_for_status()
-            result = response.json()
+            response = requests.post(WEBHOOK_URL, json=payload, headers=headers, timeout=240)
         except requests.Timeout:
-            st.error("Le workflow a dépassé 180 secondes. Vérifie n8n et Ollama.")
+            st.error("Le webhook n8n ne répond pas dans le délai imparti.")
             st.stop()
-        except requests.RequestException as exc:
-            st.error(f"Impossible de joindre le workflow n8n : {exc}")
-            st.info("En mode test, clique sur 'Listen for test event' dans n8n juste avant de lancer la recherche.")
+        except requests.RequestException:
+            st.error("Impossible de joindre le webhook n8n. Vérifiez le service et son URL.")
             st.stop()
+        if not response.ok:
+            st.error(f"Le webhook n8n a répondu HTTP {response.status_code}. Vérifiez son activation et son authentification.")
+            st.stop()
+        try:
+            result = response.json()
         except ValueError:
-            st.error("n8n n'a pas renvoyé de JSON valide.")
+            st.error(f"Le webhook n8n a répondu HTTP {response.status_code} avec un corps vide ou un JSON invalide.")
             st.stop()
 
     if not isinstance(result, dict) or not result.get("success"):
