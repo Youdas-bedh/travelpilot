@@ -67,6 +67,14 @@ Les captures présentent une recherche réelle pour une personne. Les prix et di
 
 ![Vérification des aéroports et recherche des vols](screenshots/recherche-vols.png)
 
+**Recherche des hébergements**
+
+![Nœuds de recherche et de sélection des hébergements](screenshots/recherche-hebergements.png)
+
+**Fusion et vérification du budget**
+
+![Nœuds de fusion des offres et de vérification du budget](screenshots/recherche-budget.png)
+
 ## Installation
 
 1. Installer Python, n8n et Ollama, puis disposer du modèle `qwen3.5:35b`.
